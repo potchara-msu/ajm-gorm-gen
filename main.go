@@ -2,7 +2,7 @@
 // its foreign keys and drives gorm.io/gen to emit singular-named entity
 // structs, relation fields and type-safe query structs.
 //
-//	go run github.com/potchara-msu/ajm-gorm-gen@latest -d "postgres://user@host/db?sslmode=disable" -o ./model/query
+//	go run github.com/potchara-msu/ajm-gorm-gen@latest -d "postgres://user@host/db?sslmode=disable" -o ./model
 package main
 
 import (
@@ -51,8 +51,8 @@ the password through PGPASSWORD, so it never has to appear on the command line.`
 		RunE:         func(cmd *cobra.Command, _ []string) error { return run(cmd.Context(), f) },
 	}
 	cmd.Flags().StringVarP(&f.dsn, "dsn", "d", "", "Postgres DSN (postgres://... or key=value form); default $"+dsnEnv)
-	cmd.Flags().StringVarP(&f.out, "out", "o", "./model/query", "output directory of the query package")
-	cmd.Flags().StringVar(&f.modelPkg, "model-pkg", "entity", "entity package; a bare name is a sibling of --out (./model/query + entity = ./model/entity), a path with / is used as is")
+	cmd.Flags().StringVarP(&f.out, "out", "o", "./model", "model root folder; writes <out>/entity, <out>/query and <out>/script/main.go")
+	cmd.Flags().StringVar(&f.modelPkg, "model-pkg", "entity", "entity subfolder name under --out (default entity → ./model/entity)")
 	cmd.Flags().StringVar(&f.schema, "schema", "public", "Postgres schema to inspect")
 	cmd.Flags().StringSliceVarP(&f.tables, "tables", "t", nil, "only these tables (comma separated); default all")
 	cmd.Flags().BoolVar(&f.noContext, "without-context", false, "generate the query API without WithContext")
@@ -108,12 +108,20 @@ func run(ctx context.Context, f flags) error {
 		return fmt.Errorf("no tables found in schema %q", f.schema)
 	}
 	describe(g)
+
+	dirs, warn, err := schemagen.ResolveOutput(f.out, f.modelPkg)
+	if err != nil {
+		return err
+	}
+	if warn != "" {
+		fmt.Fprintln(os.Stderr, warn)
+	}
 	if f.dryRun {
 		return nil
 	}
 
 	return schemagen.Run(db, g, schemagen.Options{
-		OutPath:           f.out,
+		OutPath:           dirs.Root,
 		ModelPkg:          f.modelPkg,
 		WithoutContext:    f.noContext,
 		Nullable:          !f.notNullable,
