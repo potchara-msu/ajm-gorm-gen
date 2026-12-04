@@ -29,6 +29,9 @@ type Options struct {
 	Nullable bool
 	// IncludeJoinModels also generates entities for pure join tables.
 	IncludeJoinModels bool
+	// Driver is the database engine (default postgres). It selects the GORM
+	// driver imported by the standalone script.
+	Driver schemagraph.Driver
 	// Schema is the Postgres schema pinned on the connection (default public).
 	// It is written into the standalone script's search_path, never a secret.
 	Schema string

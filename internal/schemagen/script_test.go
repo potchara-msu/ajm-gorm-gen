@@ -159,3 +159,52 @@ func TestAssignVarNamesAvoidsKeywords(t *testing.T) {
 		t.Errorf("UserRole -> %q, want userRole", vars[tables[1]])
 	}
 }
+
+func TestRenderScriptDriverSelection(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/app\n\ngo 1.26\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(cwd) })
+
+	g := demoGraph(t)
+	render := func(d schemagraph.Driver) string {
+		src, err := RenderScript(g, Options{OutPath: "model", ModelPkg: "entity", Driver: d, Schema: "public", Nullable: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(src)
+	}
+
+	my := render(schemagraph.MySQL)
+	for _, want := range []string{`"gorm.io/driver/mysql"`, `mysql.Open(dsn)`, `const driverName = "mysql"`, `Driver: mysql`} {
+		if !strings.Contains(my, want) {
+			t.Errorf("mysql script missing %q", want)
+		}
+	}
+	for _, forbid := range []string{"driver/postgres", "set_config", "search_path"} {
+		if strings.Contains(my, forbid) {
+			t.Errorf("mysql script must not contain %q", forbid)
+		}
+	}
+
+	// empty driver keeps the old Postgres behaviour
+	for _, d := range []schemagraph.Driver{"", schemagraph.Postgres} {
+		pg := render(d)
+		for _, want := range []string{`"gorm.io/driver/postgres"`, `postgres.Open(dsn)`, `const driverName = "postgres"`, `set_config('search_path'`} {
+			if !strings.Contains(pg, want) {
+				t.Errorf("driver %q script missing %q", d, want)
+			}
+		}
+		if strings.Contains(pg, "driver/mysql") {
+			t.Error("postgres script must not import the mysql driver")
+		}
+	}
+}
