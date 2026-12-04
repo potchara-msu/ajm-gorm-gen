@@ -2,9 +2,8 @@
 // nodes, foreign keys are edges, and ORM relations (BelongsTo, HasMany, HasOne,
 // Many2Many) are derived from those edges.
 //
-// The package has no database dependency; internal/schemagraph/postgres.go
-// fills a Raw description from information_schema and Build turns it into a
-// Graph.
+// Build itself needs no database; postgres.go and mysql.go fill a Raw
+// description from information_schema and Build turns it into a Graph.
 package schemagraph
 
 import (
