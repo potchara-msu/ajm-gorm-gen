@@ -4,6 +4,7 @@ package schemagen
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/potchara-msu/ajm-gorm-gen/internal/naming"
@@ -16,10 +17,11 @@ import (
 
 // Options controls the generated output.
 type Options struct {
-	// OutPath is the directory for the query package (default ./model/query).
+	// OutPath is the model root folder (default ./model). Query files go
+	// to <OutPath>/query, entities to <OutPath>/<ModelPkg>, and the
+	// standalone script to <OutPath>/script/main.go.
 	OutPath string
-	// ModelPkg is the entity package. Without a path separator it is a
-	// sibling of OutPath (./model/query + "entity" -> ./model/entity).
+	// ModelPkg is the entity subfolder name under OutPath (default "entity").
 	ModelPkg string
 	// WithoutContext generates the query API without WithContext.
 	WithoutContext bool
@@ -43,13 +45,21 @@ func Run(db *gorm.DB, g *schemagraph.Graph, opt Options) (err error) {
 		}
 	}()
 
+	dirs, warn, err := ResolveOutput(opt.OutPath, opt.ModelPkg)
+	if err != nil {
+		return err
+	}
+	if warn != "" {
+		fmt.Fprintln(os.Stderr, warn)
+	}
+
 	mode := gen.WithDefaultQuery | gen.WithQueryInterface
 	if opt.WithoutContext {
 		mode |= gen.WithoutContext
 	}
 	gg := gen.NewGenerator(gen.Config{
-		OutPath:           opt.OutPath,
-		ModelPkgPath:      opt.ModelPkg,
+		OutPath:           dirs.Query,
+		ModelPkgPath:      dirs.Entity,
 		Mode:              mode,
 		FieldNullable:     opt.Nullable,
 		FieldSignable:     true,

@@ -17,7 +17,7 @@ go install github.com/potchara-msu/ajm-gorm-gen@latest
 หรือรันโดยไม่ติดตั้ง
 
 ```bash
-go run github.com/potchara-msu/ajm-gorm-gen@latest -d "postgres://user@localhost:5432/mydb?sslmode=disable" -o ./model/query
+go run github.com/potchara-msu/ajm-gorm-gen@latest -d "postgres://user@localhost:5432/mydb?sslmode=disable" -o ./model
 ```
 
 (ยังไม่มีแท็กเวอร์ชัน `@latest` จะชี้ไปที่ commit ล่าสุดของสาขา `master`)
@@ -28,25 +28,25 @@ go run github.com/potchara-msu/ajm-gorm-gen@latest -d "postgres://user@localhost
 
 ```bash
 # จาก root ของโปรเจกต์ที่มี go.mod
-ajm-gorm-gen -d "postgres://user@localhost:5432/mydb?sslmode=disable" -o ./model/query
+ajm-gorm-gen -d "postgres://user@localhost:5432/mydb?sslmode=disable" -o ./model
 ```
 
 อย่าใส่รหัสผ่านใน command line ให้ตั้งผ่านตัวแปรแวดล้อมแทน เช่น `export PGPASSWORD=...` หรือส่ง DSN ผ่าน `SCHEMA_GEN_DSN`
 
 ```bash
 export SCHEMA_GEN_DSN="host=localhost user=app dbname=mydb sslmode=disable"   # รหัสผ่านใช้ PGPASSWORD
-ajm-gorm-gen -o ./model/query
+ajm-gorm-gen -o ./model
 ```
 
-ค่าเริ่มต้นของ `-o` คือ `./model/query` และของ `--model-pkg` คือ `entity` ซึ่งจะวาง entity ไว้ข้างๆ เป็น `./model/entity`
+ค่าเริ่มต้นของ `-o` คือ `./model` ซึ่งเป็นโฟลเดอร์รากของโมเดล เครื่องมือจะสร้าง `<out>/entity`, `<out>/query` และ `<out>/script/main.go` ค่าเริ่มต้นของ `--model-pkg` คือ `entity` จึงได้ `./model/entity`
 
 ### Flag
 
 | Flag | ค่าเริ่มต้น | ความหมาย |
 | --- | --- | --- |
 | `-d`, `--dsn` | `$SCHEMA_GEN_DSN` | DSN ของ Postgres (รูปแบบ `postgres://...` หรือ `key=value`) |
-| `-o`, `--out` | `./model/query` | โฟลเดอร์ของ query package |
-| `--model-pkg` | `entity` | ชื่อ package ของ entity ถ้าเป็นชื่อเฉยๆ จะอยู่ข้างๆ `--out` (`./model/query` + `entity` = `./model/entity`) ถ้ามี `/` จะใช้เป็น path ตรงๆ |
+| `-o`, `--out` | `./model` | โฟลเดอร์รากของโมเดล จะสร้าง `<out>/entity`, `<out>/query` และ `<out>/script/main.go` |
+| `--model-pkg` | `entity` | ชื่อโฟลเดอร์ย่อยของ entity ภายใต้ `--out` (เช่น `entity` → `./model/entity`) |
 | `--schema` | `public` | schema ที่จะอ่าน |
 | `-t`, `--tables` | ทุกตาราง | เลือกเฉพาะบางตาราง คั่นด้วย comma |
 | `--without-context` | `false` | สร้าง query API แบบไม่ต้องส่ง `context` (gen mode `WithoutContext`) |
@@ -58,7 +58,7 @@ ajm-gorm-gen -o ./model/query
 ### โครงสร้างไฟล์ที่ได้
 
 ```text
-model/
+model/               # -o ./model
   entity/            # struct ของตาราง ชื่อเอกพจน์ + TableName() ชี้ไปที่ชื่อตารางเดิม
     department.gen.go
     employee.gen.go
@@ -67,9 +67,11 @@ model/
     gen.go           # query.Use(db), query.SetDefault(db), query.Department, ...
     department.gen.go
     employee.gen.go
-    script/
-      main.go        # สคริปต์ gorm.io/gen ที่สร้างชุดเดียวกัน เก็บลง git ได้
+  script/
+    main.go          # สคริปต์ gorm.io/gen ที่สร้างชุดเดียวกัน เก็บลง git ได้
 ```
+
+ถ้ายังใช้รูปแบบเดิม `-o ./model/query` เครื่องมือจะเตือนแล้วใช้โฟลเดอร์แม่ (`./model`) เป็นราก จะไม่สร้าง `model/query/query` ซ้อนข้างใน ให้เปลี่ยนเป็น `-o ./model` เพื่อไม่ให้เตือนอีก
 
 ชื่อ struct ถูกกำหนดก่อนสร้าง (ผ่าน `GenerateModelAs`) จึงไม่มีการเปลี่ยนชื่อทีหลัง query struct ใช้ชื่อเดียวกับ entity เช่น
 
@@ -89,7 +91,7 @@ emp, err := q.Employee.WithContext(ctx).Preload(q.Employee.Projects).Preload(q.E
 
 ## สคริปต์ gorm-gen (`<out>/script`)
 
-ทุกครั้งที่รัน (ถ้าไม่ได้ใส่ `--no-script`) เครื่องมือจะเขียนโปรแกรม Go ไว้ที่ `./model/query/script/main.go` ซึ่งเรียก `gorm.io/gen` โดยตรงด้วย `GenerateModelAs` และ `FieldRelate` ของทุกตารางและทุก relation ที่อนุมานได้
+ทุกครั้งที่รัน (ถ้าไม่ได้ใส่ `--no-script`) เครื่องมือจะเขียนโปรแกรม Go ไว้ที่ `./model/script/main.go` ซึ่งเรียก `gorm.io/gen` โดยตรงด้วย `GenerateModelAs` และ `FieldRelate` ของทุกตารางและทุก relation ที่อนุมานได้
 
 จุดประสงค์ของไฟล์นี้คือ
 
@@ -98,12 +100,12 @@ emp, err := q.Employee.WithContext(ctx).Preload(q.Employee.Projects).Preload(q.E
 - สร้าง entity และ query ซ้ำด้วยคำสั่ง
 
 ```bash
-SCHEMA_GEN_DSN="host=localhost user=app dbname=mydb sslmode=disable" go run ./model/query/script
+SCHEMA_GEN_DSN="host=localhost user=app dbname=mydb sslmode=disable" go run ./model/script
 ```
 
 หรือใช้ `DATABASE_URL` แทน `SCHEMA_GEN_DSN` ได้ คำสั่งนี้ต้องรันจาก root ของโปรเจกต์ (โฟลเดอร์ที่มี `go.mod`) เพราะ path ในสคริปต์เป็นแบบ relative เช่น `model/query` และ `model/entity`
 
-สคริปต์เป็น `package main` อยู่ในโฟลเดอร์ย่อย `script/` จึงไม่ปนกับ package `query` และไม่ทำให้ `go build ./...` ของโปรเจกต์พัง อย่าใส่ DSN หรือรหัสผ่านลงในไฟล์สคริปต์ ให้อ่านจากตัวแปรแวดล้อมเท่านั้น
+สคริปต์เป็น `package main` อยู่ในโฟลเดอร์ `model/script/` ซึ่งอยู่ข้างๆ `entity/` และ `query/` จึงไม่ปนกับ package `query` และไม่ทำให้ `go build ./...` ของโปรเจกต์พัง อย่าใส่ DSN หรือรหัสผ่านลงในไฟล์สคริปต์ ให้อ่านจากตัวแปรแวดล้อมเท่านั้น
 
 ## กฎการอนุมาน relation
 
@@ -138,7 +140,7 @@ SCHEMA_GEN_DSN="host=localhost user=app dbname=mydb sslmode=disable" go run ./mo
 ```bash
 createdb schemagen_demo
 psql -d schemagen_demo -f testdata/demo.sql
-go run . -d "host=localhost dbname=schemagen_demo sslmode=disable" --dry-run
+go run . -d "host=localhost dbname=schemagen_demo sslmode=disable" -o ./model --dry-run
 ```
 
 ## สัญญาอนุญาต

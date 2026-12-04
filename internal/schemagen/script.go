@@ -23,7 +23,7 @@ type scriptData struct {
 	Schema    string
 	ModeExpr  string
 	Nullable  bool
-	ScriptDir string // e.g. model/query/script, for the header comment
+	ScriptDir string // e.g. model/script, for the header comment
 	Entities  []scriptEntity
 	FileNames []scriptFileName
 }
@@ -195,17 +195,21 @@ func RenderScript(g *schemagraph.Graph, opt Options) ([]byte, error) {
 
 // WriteScript writes the standalone gorm-gen program to
 // <OutPath>/script/main.go. It should be called after gen.Execute so a
-// future gen version that cleared OutPath cannot wipe the script.
+// future gen version that cleared the query folder cannot wipe the script
+// (the script now lives beside query/, not inside it).
 func WriteScript(g *schemagraph.Graph, opt Options) (string, error) {
 	src, err := RenderScript(g, opt)
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(opt.OutPath, "script")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dirs, _, err := ResolveOutput(opt.OutPath, opt.ModelPkg)
+	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, "main.go")
+	if err := os.MkdirAll(dirs.Script, 0o755); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dirs.Script, "main.go")
 	if err := os.WriteFile(path, src, 0o644); err != nil {
 		return "", err
 	}
@@ -213,7 +217,7 @@ func WriteScript(g *schemagraph.Graph, opt Options) (string, error) {
 }
 
 func buildScriptData(g *schemagraph.Graph, opt Options) (scriptData, error) {
-	outRel, modelRel, err := relativeOutputPaths(opt)
+	queryRel, entityRel, scriptDirRel, err := relativeOutputPaths(opt)
 	if err != nil {
 		return scriptData{}, err
 	}
@@ -230,12 +234,12 @@ func buildScriptData(g *schemagraph.Graph, opt Options) (scriptData, error) {
 	vars := assignVarNames(entities)
 
 	data := scriptData{
-		OutPath:   outRel,
-		ModelPkg:  modelRel,
+		OutPath:   queryRel,
+		ModelPkg:  entityRel,
 		Schema:    schema,
 		ModeExpr:  mode,
 		Nullable:  opt.Nullable,
-		ScriptDir: filepath.ToSlash(filepath.Join(outRel, "script")),
+		ScriptDir: scriptDirRel,
 	}
 	for _, t := range entities {
 		ent := scriptEntity{
@@ -319,41 +323,38 @@ func lowerCamel(name string) string {
 	return string(runes)
 }
 
-// relativeOutputPaths returns OutPath and the resolved model package path
+// relativeOutputPaths returns the query, entity and script directories
 // relative to the module root (or the current working directory if no go.mod
-// is found), so the script can be run from the project root.
-func relativeOutputPaths(opt Options) (outRel, modelRel string, err error) {
+// is found), so the script can be run from the project root as
+// `go run ./model/script`.
+func relativeOutputPaths(opt Options) (queryRel, entityRel, scriptRel string, err error) {
+	dirs, _, err := ResolveOutput(opt.OutPath, opt.ModelPkg)
+	if err != nil {
+		return "", "", "", err
+	}
 	cwd, err := os.Getwd()
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	root := findModuleRoot(cwd)
 
-	outAbs, err := filepath.Abs(opt.OutPath)
-	if err != nil {
-		return "", "", err
+	rel := func(p string) (string, error) {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return "", err
+		}
+		return relToRoot(root, abs)
 	}
-	outRel, err = relToRoot(root, outAbs)
-	if err != nil {
-		return "", "", err
+	if queryRel, err = rel(dirs.Query); err != nil {
+		return "", "", "", err
 	}
-
-	modelPath := opt.ModelPkg
-	if modelPath == "" {
-		modelPath = "entity"
+	if entityRel, err = rel(dirs.Entity); err != nil {
+		return "", "", "", err
 	}
-	if !strings.Contains(modelPath, string(os.PathSeparator)) && !strings.Contains(modelPath, "/") {
-		modelPath = filepath.Join(filepath.Dir(outAbs), modelPath)
+	if scriptRel, err = rel(dirs.Script); err != nil {
+		return "", "", "", err
 	}
-	modelAbs, err := filepath.Abs(modelPath)
-	if err != nil {
-		return "", "", err
-	}
-	modelRel, err = relToRoot(root, modelAbs)
-	if err != nil {
-		return "", "", err
-	}
-	return outRel, modelRel, nil
+	return queryRel, entityRel, scriptRel, nil
 }
 
 func findModuleRoot(start string) string {
