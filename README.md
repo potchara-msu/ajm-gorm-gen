@@ -53,6 +53,7 @@ ajm-gorm-gen -o ./model/query
 | `--no-nullable-pointers` | `false` | ไม่แปลงคอลัมน์ที่เป็น NULL ได้ให้เป็น pointer |
 | `--with-join-models` | `false` | สร้าง entity ให้ join table ล้วนด้วย |
 | `--dry-run` | `false` | แสดงกราฟและ relation ที่อนุมานได้ แล้วหยุด ไม่สร้างไฟล์ |
+| `--no-script` | `false` | ไม่สร้างสคริปต์ gorm-gen ที่ `<out>/script/main.go` |
 
 ### โครงสร้างไฟล์ที่ได้
 
@@ -66,6 +67,8 @@ model/
     gen.go           # query.Use(db), query.SetDefault(db), query.Department, ...
     department.gen.go
     employee.gen.go
+    script/
+      main.go        # สคริปต์ gorm.io/gen ที่สร้างชุดเดียวกัน เก็บลง git ได้
 ```
 
 ชื่อ struct ถูกกำหนดก่อนสร้าง (ผ่าน `GenerateModelAs`) จึงไม่มีการเปลี่ยนชื่อทีหลัง query struct ใช้ชื่อเดียวกับ entity เช่น
@@ -83,6 +86,24 @@ q := query.Use(db)
 dep, err := q.Department.WithContext(ctx).Preload(q.Department.Employees).First()
 emp, err := q.Employee.WithContext(ctx).Preload(q.Employee.Projects).Preload(q.Employee.Manager).First()
 ```
+
+## สคริปต์ gorm-gen (`<out>/script`)
+
+ทุกครั้งที่รัน (ถ้าไม่ได้ใส่ `--no-script`) เครื่องมือจะเขียนโปรแกรม Go ไว้ที่ `./model/query/script/main.go` ซึ่งเรียก `gorm.io/gen` โดยตรงด้วย `GenerateModelAs` และ `FieldRelate` ของทุกตารางและทุก relation ที่อนุมานได้
+
+จุดประสงค์ของไฟล์นี้คือ
+
+- เก็บลง git ควบคู่กับโค้ดที่ถูกสร้าง เพื่อให้เห็นว่าแต่ละ relation มาจากไหน
+- แก้ relation เองในสคริปต์ได้ (เพิ่ม ลบ หรือปรับ tag) โดยไม่ต้องรัน ajm-gorm-gen ใหม่
+- สร้าง entity และ query ซ้ำด้วยคำสั่ง
+
+```bash
+SCHEMA_GEN_DSN="host=localhost user=app dbname=mydb sslmode=disable" go run ./model/query/script
+```
+
+หรือใช้ `DATABASE_URL` แทน `SCHEMA_GEN_DSN` ได้ คำสั่งนี้ต้องรันจาก root ของโปรเจกต์ (โฟลเดอร์ที่มี `go.mod`) เพราะ path ในสคริปต์เป็นแบบ relative เช่น `model/query` และ `model/entity`
+
+สคริปต์เป็น `package main` อยู่ในโฟลเดอร์ย่อย `script/` จึงไม่ปนกับ package `query` และไม่ทำให้ `go build ./...` ของโปรเจกต์พัง อย่าใส่ DSN หรือรหัสผ่านลงในไฟล์สคริปต์ ให้อ่านจากตัวแปรแวดล้อมเท่านั้น
 
 ## กฎการอนุมาน relation
 
