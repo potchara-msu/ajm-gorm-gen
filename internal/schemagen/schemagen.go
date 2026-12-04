@@ -27,6 +27,11 @@ type Options struct {
 	Nullable bool
 	// IncludeJoinModels also generates entities for pure join tables.
 	IncludeJoinModels bool
+	// Schema is the Postgres schema pinned on the connection (default public).
+	// It is written into the standalone script's search_path, never a secret.
+	Schema string
+	// NoScript skips writing <OutPath>/script/main.go after generation.
+	NoScript bool
 }
 
 // Run generates entities, relations and query code for g into db's schema.
@@ -94,6 +99,18 @@ func Run(db *gorm.DB, g *schemagraph.Graph, opt Options) (err error) {
 
 	gg.ApplyBasic(final...)
 	gg.Execute()
+
+	// Write the script after Execute. gorm.io/gen v0.3.29 only MkdirAll's
+	// OutPath and writes specific *.gen.go files; it does not wipe the
+	// directory. Writing afterwards still protects the script if a later
+	// gen version starts cleaning OutPath.
+	if !opt.NoScript {
+		path, err := WriteScript(g, opt)
+		if err != nil {
+			return fmt.Errorf("write gorm-gen script: %w", err)
+		}
+		fmt.Printf("wrote gorm-gen script: %s\n", path)
+	}
 	return nil
 }
 
