@@ -68,7 +68,7 @@ func TestRenderScriptContainsExplicitCallsAndNoSecrets(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(cwd) })
 
 	src, err := RenderScript(demoGraph(t), Options{
-		OutPath:  "model/query",
+		OutPath:  "model",
 		ModelPkg: "entity",
 		Schema:   "public",
 		Nullable: true,
@@ -93,7 +93,7 @@ func TestRenderScriptContainsExplicitCallsAndNoSecrets(t *testing.T) {
 		`[]string{"employee_projects"}`,
 		`OutPath:           "model/query"`,
 		`ModelPkgPath:      "model/entity"`,
-		`go run ./model/query/script`,
+		`go run ./model/script`,
 		`"departments": "department"`,
 		`"employee_projects"`, // join table name in many2many, not as an entity if excluded
 	} {
@@ -129,12 +129,16 @@ func TestWriteScriptAfterAndNoScriptFlag(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(cwd) })
 
 	g := demoGraph(t)
-	path, err := WriteScript(g, Options{OutPath: "model/query", ModelPkg: "entity", Schema: "public", Nullable: true})
+	path, err := WriteScript(g, Options{OutPath: "model", ModelPkg: "entity", Schema: "public", Nullable: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if path != filepath.Join("model", "query", "script", "main.go") && !strings.HasSuffix(path, filepath.Join("script", "main.go")) {
-		t.Errorf("unexpected path %s", path)
+	want := filepath.Join("model", "script", "main.go")
+	if path != want && !strings.HasSuffix(path, want) {
+		t.Errorf("unexpected path %s, want %s", path, want)
+	}
+	if strings.Contains(path, filepath.Join("query", "script")) {
+		t.Errorf("script must sit beside query/, not inside it: %s", path)
 	}
 	body, err := os.ReadFile(path)
 	if err != nil {
