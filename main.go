@@ -33,6 +33,7 @@ type flags struct {
 	notNullable bool
 	joinModels  bool
 	dryRun      bool
+	noScript    bool
 }
 
 func main() {
@@ -58,6 +59,7 @@ the password through PGPASSWORD, so it never has to appear on the command line.`
 	cmd.Flags().BoolVar(&f.notNullable, "no-nullable-pointers", false, "do not turn NULL-able columns into pointers")
 	cmd.Flags().BoolVar(&f.joinModels, "with-join-models", false, "also generate entities for pure join tables")
 	cmd.Flags().BoolVar(&f.dryRun, "dry-run", false, "print the inferred graph and exit without generating")
+	cmd.Flags().BoolVar(&f.noScript, "no-script", false, "do not write a standalone gorm-gen program to <out>/script/main.go")
 
 	if err := cmd.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -116,6 +118,8 @@ func run(ctx context.Context, f flags) error {
 		WithoutContext:    f.noContext,
 		Nullable:          !f.notNullable,
 		IncludeJoinModels: f.joinModels,
+		Schema:            f.schema,
+		NoScript:          f.noScript,
 	})
 }
 
