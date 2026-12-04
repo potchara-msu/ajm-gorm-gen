@@ -1,0 +1,142 @@
+// Command ajm-gorm-gen reads a Postgres schema, builds a relation graph from
+// its foreign keys and drives gorm.io/gen to emit singular-named entity
+// structs, relation fields and type-safe query structs.
+//
+//	go run github.com/potchara-msu/ajm-gorm-gen@latest -d "postgres://user@host/db?sslmode=disable" -o ./model/query
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/potchara-msu/ajm-gorm-gen/internal/schemagen"
+	"github.com/potchara-msu/ajm-gorm-gen/internal/schemagraph"
+
+	"github.com/spf13/cobra"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+const dsnEnv = "SCHEMA_GEN_DSN"
+
+type flags struct {
+	dsn         string
+	out         string
+	modelPkg    string
+	schema      string
+	tables      []string
+	noContext   bool
+	notNullable bool
+	joinModels  bool
+	dryRun      bool
+}
+
+func main() {
+	var f flags
+	cmd := &cobra.Command{
+		Use:   "ajm-gorm-gen",
+		Short: "Generate GORM entities, relations and type-safe queries from a Postgres schema",
+		Long: `ajm-gorm-gen inspects a Postgres schema (tables, columns, foreign keys),
+builds an in-memory relation graph and calls gorm.io/gen to generate entity
+structs (singular names), relation fields and query structs.
+
+The DSN can also be passed through the ` + dsnEnv + ` environment variable, and
+the password through PGPASSWORD, so it never has to appear on the command line.`,
+		SilenceUsage: true,
+		RunE:         func(cmd *cobra.Command, _ []string) error { return run(cmd.Context(), f) },
+	}
+	cmd.Flags().StringVarP(&f.dsn, "dsn", "d", "", "Postgres DSN (postgres://... or key=value form); default $"+dsnEnv)
+	cmd.Flags().StringVarP(&f.out, "out", "o", "./model/query", "output directory of the query package")
+	cmd.Flags().StringVar(&f.modelPkg, "model-pkg", "entity", "entity package; a bare name is a sibling of --out (./model/query + entity = ./model/entity), a path with / is used as is")
+	cmd.Flags().StringVar(&f.schema, "schema", "public", "Postgres schema to inspect")
+	cmd.Flags().StringSliceVarP(&f.tables, "tables", "t", nil, "only these tables (comma separated); default all")
+	cmd.Flags().BoolVar(&f.noContext, "without-context", false, "generate the query API without WithContext")
+	cmd.Flags().BoolVar(&f.notNullable, "no-nullable-pointers", false, "do not turn NULL-able columns into pointers")
+	cmd.Flags().BoolVar(&f.joinModels, "with-join-models", false, "also generate entities for pure join tables")
+	cmd.Flags().BoolVar(&f.dryRun, "dry-run", false, "print the inferred graph and exit without generating")
+
+	if err := cmd.Execute(); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, f flags) error {
+	if f.dsn == "" {
+		f.dsn = os.Getenv(dsnEnv)
+	}
+	if f.dsn == "" {
+		return fmt.Errorf("a DSN is required: use -d/--dsn or $%s", dsnEnv)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	db, err := gorm.Open(postgres.Open(f.dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Warn)})
+	if err != nil {
+		return fmt.Errorf("connect: %w", scrub(err, f.dsn))
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return err
+	}
+	defer sqlDB.Close()
+	// gen reads tables through the connection's current schema, so pin a
+	// single connection and point its search_path at --schema.
+	sqlDB.SetMaxOpenConns(1)
+	if err := db.Exec(`SELECT set_config('search_path', ?, false)`, f.schema).Error; err != nil {
+		return fmt.Errorf("set search_path: %w", err)
+	}
+
+	ictx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	raw, err := schemagraph.InspectPostgres(ictx, sqlDB, f.schema)
+	if err != nil {
+		return err
+	}
+	g, err := schemagraph.Build(raw, schemagraph.Options{Tables: f.tables})
+	if err != nil {
+		return err
+	}
+	if len(g.Tables) == 0 {
+		return fmt.Errorf("no tables found in schema %q", f.schema)
+	}
+	describe(g)
+	if f.dryRun {
+		return nil
+	}
+
+	return schemagen.Run(db, g, schemagen.Options{
+		OutPath:           f.out,
+		ModelPkg:          f.modelPkg,
+		WithoutContext:    f.noContext,
+		Nullable:          !f.notNullable,
+		IncludeJoinModels: f.joinModels,
+	})
+}
+
+func describe(g *schemagraph.Graph) {
+	fmt.Printf("schema %s: %d tables, %d foreign keys\n", g.Schema, len(g.Tables), len(g.Edges))
+	for _, t := range g.Tables {
+		tag := ""
+		if t.IsJoin {
+			tag = "  [join table]"
+		}
+		fmt.Printf("  %s -> %s%s\n", t.Name, t.GoName, tag)
+		for _, r := range t.Relations {
+			fmt.Printf("      %-10s %s -> %s\n", r.Kind, r.Name, r.Target.GoName)
+		}
+	}
+	for _, s := range g.Skipped {
+		fmt.Println("  skipped:", s)
+	}
+}
+
+// scrub keeps the DSN (which may hold a password) out of error messages.
+func scrub(err error, dsn string) error {
+	return fmt.Errorf("%s", strings.ReplaceAll(err.Error(), dsn, "<dsn>"))
+}

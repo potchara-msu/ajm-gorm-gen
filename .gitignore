@@ -1,0 +1,30 @@
+# Binaries
+/ajm-gorm-gen
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool
+*.out
+*.coverprofile
+
+# Dependency directories
+# vendor/
+
+# Go workspace file
+go.work
+go.work.sum
+
+# IDEs and editor swap
+.idea/
+.vscode/
+*.swp
+*~
+
+# Generated output from local trials (never commit DSNs or secrets)
+/tmp/
